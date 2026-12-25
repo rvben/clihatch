@@ -40,6 +40,14 @@ jobs:
       - name: Compile a generated project with its shipped lockfile
         run: cargo test --locked --test compiles -- --ignored
 
+  msrv:
+    name: MSRV
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the declared rust-version
+        run: make msrv
+
   nix:
     name: Nix (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -89,12 +97,12 @@ jobs:
   all-checks-passed:
     name: All checks passed
     runs-on: ubuntu-latest
-    needs: [lint, test, nix]
+    needs: [lint, test, msrv, nix]
     if: always()
     steps:
       - name: Verify all checks passed
         run: |
-          if [ "${{ needs.lint.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.nix.result }}" != "success" ]; then
+          if [ "${{ needs.lint.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.msrv.result }}" != "success" ] || [ "${{ needs.nix.result }}" != "success" ]; then
             echo "Some checks failed or were cancelled"
             exit 1
           fi

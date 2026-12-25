@@ -1,4 +1,7 @@
-.PHONY: build release test lint fmt check conformance clean install release-patch release-minor release-major update-deps
+.PHONY: build release test lint fmt check conformance clean install release-patch release-minor release-major update-deps msrv
+
+# The minimum supported Rust version, read from Cargo.toml.
+MSRV := $(shell sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
 
 build:
 	cargo build
@@ -17,6 +20,11 @@ fmt:
 	cargo fmt
 
 check: lint test
+
+# Verify the declared rust-version still builds the crate.
+msrv:
+	rustup toolchain install $(MSRV) --profile minimal
+	cargo +$(MSRV) check --locked
 
 # Score the binary against The CLI Spec (clispec.dev). Requires `clispec`
 # (cargo install clispec). The schema's conformance to clispec v0.2 is also
