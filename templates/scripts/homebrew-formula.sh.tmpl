@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Print the Homebrew formula for a release (`make homebrew-formula`).
+# Usage: homebrew-formula.sh <tag> <artifacts-dir>
+# <artifacts-dir> holds release-<target>/{{name}}-<tag>-<target>.tar.gz.sha256
+# for every target, as downloaded by the release workflow.
+set -euo pipefail
+
+tag="${1:?usage: homebrew-formula.sh <tag> <artifacts-dir>}"
+artifacts="${2:?usage: homebrew-formula.sh <tag> <artifacts-dir>}"
+version="${tag#v}"
+base="https://github.com/{{owner}}/{{name}}/releases/download/${tag}"
+
+sha() {
+  local file="${artifacts}/release-$1/{{name}}-${tag}-$1.tar.gz.sha256"
+  local sum
+  sum=$(awk '{print $1}' "$file")
+  if [[ ! "$sum" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "no valid sha256 in $file" >&2
+    exit 1
+  fi
+  echo "$sum"
+}
+
+aarch64_apple_darwin=$(sha aarch64-apple-darwin)
+x86_64_apple_darwin=$(sha x86_64-apple-darwin)
+aarch64_unknown_linux_gnu=$(sha aarch64-unknown-linux-gnu)
+x86_64_unknown_linux_gnu=$(sha x86_64-unknown-linux-gnu)
+
+cat <<FORMULA
+class {{name_pascal}} < Formula
+  desc "{{description}}"
+  homepage "https://github.com/{{owner}}/{{name}}"
+  version "${version}"
+  license "MIT"
+
+  on_macos do
+    if Hardware::CPU.arm?
+      url "${base}/{{name}}-${tag}-aarch64-apple-darwin.tar.gz"
+      sha256 "${aarch64_apple_darwin}"
+    else
+      url "${base}/{{name}}-${tag}-x86_64-apple-darwin.tar.gz"
+      sha256 "${x86_64_apple_darwin}"
+    end
+  end
+
+  on_linux do
+    if Hardware::CPU.arm?
+      url "${base}/{{name}}-${tag}-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "${aarch64_unknown_linux_gnu}"
+    else
+      url "${base}/{{name}}-${tag}-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "${x86_64_unknown_linux_gnu}"
+    end
+  end
+
+  def install
+    bin.install "{{name}}"
+  end
+
+  test do
+    system "#{bin}/{{name}}", "--version"
+  end
+end
+FORMULA

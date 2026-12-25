@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Package a built release binary with its checksum (`make release-archive`).
+# Usage: release-archive.sh <target-triple> <tag>
+set -euo pipefail
+
+target="${1:?usage: release-archive.sh <target> <tag>}"
+tag="${2:?usage: release-archive.sh <target> <tag>}"
+archive="{{name}}-${tag}-${target}.tar.gz"
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+
+cp "target/${target}/release/{{name}}" "$staging/{{name}}"
+tar -czf "$archive" -C "$staging" {{name}}
+if command -v sha256sum > /dev/null; then
+  sha256sum "$archive" > "${archive}.sha256"
+else
+  shasum -a 256 "$archive" > "${archive}.sha256"
+fi
+echo "$archive"

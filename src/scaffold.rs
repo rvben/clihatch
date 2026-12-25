@@ -58,7 +58,9 @@ impl Vars {
     /// (kept when `pypi`, removed otherwise), then replace every
     /// `{{placeholder}}`. The longer tokens (`{{name_snake}}`,
     /// `{{name_pascal}}`) are distinct strings from `{{name}}`, so replacement
-    /// order does not matter.
+    /// order does not matter. `{{clihatch_version}}` is this clihatch's own
+    /// version, so a generated project pins the clihatch that made it (for
+    /// `make fleetlint`).
     pub fn apply(&self, s: &str) -> String {
         let s = strip_conditionals(s, self.pypi);
         s.replace("{{name_snake}}", &self.name_snake)
@@ -68,6 +70,7 @@ impl Vars {
             .replace("{{owner}}", &self.owner)
             .replace("{{author}}", &self.author)
             .replace("{{year}}", &self.year)
+            .replace("{{clihatch_version}}", env!("CARGO_PKG_VERSION"))
     }
 }
 

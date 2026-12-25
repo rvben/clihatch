@@ -57,6 +57,12 @@ fn scaffolds_the_expected_tree_with_no_leftover_placeholders() {
         ".mise.toml",
         "README.md",
         "LICENSE",
+        "SECURITY.md",
+        "rust-toolchain.toml",
+        "scripts/release-metadata.sh",
+        "scripts/release-archive.sh",
+        "scripts/homebrew-formula.sh",
+        "scripts/update-homebrew.sh",
         ".gitignore",
         "prek.toml",
         "src/main.rs",
@@ -93,6 +99,7 @@ fn scaffolds_the_expected_tree_with_no_leftover_placeholders() {
         "{{owner}}",
         "{{author}}",
         "{{year}}",
+        "{{clihatch_version}}",
         // Conditional-block markers must never survive rendering.
         "{{#",
         "{{/",
@@ -165,13 +172,16 @@ fn generated_automation_has_the_release_contract() {
         "Test crates.io publish (dry run)",
         "Test PyPI artifacts (dry run)",
         "Attest published release archives",
-        "A non-dry manual release must run from the existing",
+        "run: make release-metadata",
     ] {
         assert!(
             release.contains(expected),
             "missing release contract: {expected}"
         );
     }
+    // The metadata guard lives in the script `make release-metadata` runs.
+    let metadata = fs::read_to_string(crate_dir.join("scripts/release-metadata.sh")).unwrap();
+    assert!(metadata.contains("A non-dry manual release must run from the existing"));
 
     for workflow in [&release, &ci] {
         for line in workflow.lines() {
@@ -241,5 +251,169 @@ fn refuses_to_overwrite_an_existing_directory() {
     let err = run(&request(&base, "taken")).unwrap_err();
     assert!(matches!(err, ClihatchError::Exists { .. }));
     assert_eq!(err.exit_code(), 3);
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// The `make <target>` calls of every generated workflow `run:` step.
+fn workflow_make_targets(crate_dir: &Path) -> Vec<(String, Vec<String>)> {
+    let mut calls = Vec::new();
+    for wf in ["ci.yml", "release.yml"] {
+        let text = fs::read_to_string(crate_dir.join(".github/workflows").join(wf)).unwrap();
+        for line in text.lines() {
+            let Some((_, cmd)) = line.split_once("run: make ") else {
+                continue;
+            };
+            let mut words = cmd.split_whitespace();
+            let target = words.next().unwrap().to_string();
+            // Strip GitHub expressions so `make -n` sees plain values.
+            let vars = words
+                .filter(|w| w.contains('='))
+                .map(|w| {
+                    let (k, _) = w.split_once('=').unwrap();
+                    format!("{k}=x")
+                })
+                .collect();
+            calls.push((target, vars));
+        }
+    }
+    calls
+}
+
+#[test]
+fn every_make_target_the_workflows_call_exists_and_parses() {
+    for pypi in [true, false] {
+        let base = temp_dir().join(format!("make-targets-{pypi}"));
+        let _ = fs::create_dir_all(&base);
+        let mut req = request(&base, "make-tool");
+        req.pypi = pypi;
+        run(&req).expect("scaffold");
+        let crate_dir = base.join("make-tool");
+        let makefile = fs::read_to_string(crate_dir.join("Makefile")).unwrap();
+        let calls = workflow_make_targets(&crate_dir);
+        assert!(calls.len() >= 15, "pypi={pypi}: {calls:?}");
+        for (target, vars) in calls {
+            assert!(
+                makefile
+                    .lines()
+                    .any(|l| l.starts_with(&format!("{target}:"))),
+                "pypi={pypi}: workflows call `make {target}`, which the Makefile lacks"
+            );
+            // `make -n` parses the Makefile and expands the recipe without
+            // running it.
+            let out = std::process::Command::new("make")
+                .current_dir(&crate_dir)
+                .args(["-n", &target, "RELEASE_TAG=v0.1.0", "RESULTS=success"])
+                .args(&vars)
+                .output()
+                .expect("run make");
+            assert!(
+                out.status.success(),
+                "pypi={pypi}: make -n {target}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[test]
+fn ci_fan_in_fails_on_any_non_success_and_on_no_results() {
+    let base = temp_dir().join("fan-in");
+    let _ = fs::create_dir_all(&base);
+    run(&request(&base, "fan-tool")).expect("scaffold");
+    let crate_dir = base.join("fan-tool");
+    let fan_in = |results: &str| {
+        std::process::Command::new("make")
+            .current_dir(&crate_dir)
+            .args(["-s", "ci-all-passed", &format!("RESULTS={results}")])
+            .output()
+            .expect("run make")
+            .status
+            .success()
+    };
+    assert!(fan_in("success success"));
+    assert!(!fan_in("success failure"));
+    assert!(!fan_in("cancelled"));
+    assert!(!fan_in(""));
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn release_scripts_produce_metadata_and_a_formula() {
+    let base = temp_dir().join("release-scripts");
+    let _ = fs::create_dir_all(&base);
+    run(&request(&base, "brew-tool")).expect("scaffold");
+    let crate_dir = base.join("brew-tool");
+
+    // Metadata: the manifest version, as a tag; a mismatched request fails.
+    let out_file = base.join("github-output");
+    let meta = |requested: &str| {
+        let _ = fs::remove_file(&out_file);
+        std::process::Command::new("bash")
+            .current_dir(&crate_dir)
+            .arg("scripts/release-metadata.sh")
+            .env("REQUESTED_VERSION", requested)
+            .env("GITHUB_EVENT_NAME", "workflow_dispatch")
+            .env("DRY_RUN", "true")
+            .env("GITHUB_OUTPUT", &out_file)
+            .output()
+            .expect("run bash")
+    };
+    assert!(meta("").status.success());
+    assert_eq!(
+        fs::read_to_string(&out_file).unwrap(),
+        "version=0.1.0\ntag=v0.1.0\n"
+    );
+    assert!(!meta("9.9.9").status.success());
+
+    // Formula: every target's checksum lands in the formula.
+    let artifacts = base.join("artifacts");
+    let targets = [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ];
+    for (i, target) in targets.iter().enumerate() {
+        let dir = artifacts.join(format!("release-{target}"));
+        fs::create_dir_all(&dir).unwrap();
+        let sum = format!("{i}").repeat(64);
+        fs::write(
+            dir.join(format!("brew-tool-v0.1.0-{target}.tar.gz.sha256")),
+            format!("{sum}  brew-tool-v0.1.0-{target}.tar.gz\n"),
+        )
+        .unwrap();
+    }
+    let out = std::process::Command::new("bash")
+        .current_dir(&crate_dir)
+        .args(["scripts/homebrew-formula.sh", "v0.1.0"])
+        .arg(&artifacts)
+        .output()
+        .expect("run bash");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let formula = String::from_utf8(out.stdout).unwrap();
+    assert!(formula.contains("class BrewTool < Formula"));
+    assert!(formula.contains("version \"0.1.0\""));
+    assert!(formula.contains(
+        "url \"https://github.com/rvben/brew-tool/releases/download/v0.1.0/brew-tool-v0.1.0-aarch64-apple-darwin.tar.gz\""
+    ));
+    for i in 0..targets.len() {
+        assert!(formula.contains(&format!("sha256 \"{}\"", format!("{i}").repeat(64))));
+    }
+    assert!(formula.contains("system \"#{bin}/brew-tool\", \"--version\""));
+
+    // A missing checksum fails instead of writing an empty sha256.
+    fs::remove_dir_all(artifacts.join("release-x86_64-apple-darwin")).unwrap();
+    let out = std::process::Command::new("bash")
+        .current_dir(&crate_dir)
+        .args(["scripts/homebrew-formula.sh", "v0.1.0"])
+        .arg(&artifacts)
+        .output()
+        .expect("run bash");
+    assert!(!out.status.success());
     let _ = fs::remove_dir_all(&base);
 }

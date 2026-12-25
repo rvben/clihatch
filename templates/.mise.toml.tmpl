@@ -6,10 +6,11 @@ RUST_BACKTRACE = "1"
 BINSTALL_DISABLE_TELEMETRY = "true"
 
 [tools]
-rust = "1.96.0"
+rust = "1.100.1"
 actionlint = "1.7.12"
 cargo-binstall = "1.22.0"
 "cargo:cargo-nextest" = "0.9.143"
+"cargo:clihatch" = "{{clihatch_version}}"
 
 [settings]
 cargo.binstall = true
@@ -18,5 +19,5 @@ cargo.binstall = true
 description = "Install the exact development toolchain"
 run = """
 mise install rust actionlint cargo-binstall
-mise install cargo:cargo-nextest
+mise install cargo:cargo-nextest cargo:clihatch
 """

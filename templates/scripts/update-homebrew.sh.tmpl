@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Push the release's formula to the {{owner}}/homebrew-tap repo
+# (`make update-homebrew`). Usage: update-homebrew.sh <tag> <artifacts-dir>
+# Needs HOMEBREW_TAP_DEPLOY_KEY (a deploy key with write access to the tap);
+# without it the update is skipped.
+set -euo pipefail
+
+tag="${1:?usage: update-homebrew.sh <tag> <artifacts-dir>}"
+artifacts="${2:?usage: update-homebrew.sh <tag> <artifacts-dir>}"
+if [ -z "${HOMEBREW_TAP_DEPLOY_KEY:-}" ]; then
+  echo "HOMEBREW_TAP_DEPLOY_KEY is not configured; skipping Homebrew update."
+  exit 0
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bash "$(dirname "$0")/homebrew-formula.sh" "$tag" "$artifacts" > "$work/{{name}}.rb"
+
+mkdir -p ~/.ssh
+echo "$HOMEBREW_TAP_DEPLOY_KEY" > ~/.ssh/id_ed25519
+chmod 600 ~/.ssh/id_ed25519
+ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+
+git clone git@github.com:{{owner}}/homebrew-tap.git "$work/tap"
+mkdir -p "$work/tap/Formula"
+cp "$work/{{name}}.rb" "$work/tap/Formula/{{name}}.rb"
+cd "$work/tap"
+git config user.name "github-actions[bot]"
+git config user.email "github-actions[bot]@users.noreply.github.com"
+git add Formula/{{name}}.rb
+git diff --cached --quiet || git commit -m "Update {{name}} to ${tag}"
+git push

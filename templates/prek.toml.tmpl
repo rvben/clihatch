@@ -34,3 +34,12 @@ language = "system"
 types = ["rust"]
 pass_filenames = false
 stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "fleetlint"
+name = "fleet standards (clihatch audit)"
+entry = "make fleetlint"
+language = "system"
+pass_filenames = false
+always_run = true
+stages = ["pre-push"]

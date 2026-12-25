@@ -141,7 +141,13 @@ A ready-to-`cargo build`, ready-to-release crate:
   failure (e.g. a registry rate limit) doesn't block the rest - re-run just the
   failed one with `gh run rerun --failed`. Includes `pyproject.toml` (maturin)
   for the PyPI wheel unless `--no-pypi`, plus `Makefile`, `prek.toml`,
-  `README.md`, `LICENSE`, `.gitignore`.
+  `README.md`, `LICENSE`, `SECURITY.md`, `.gitignore`. Every workflow step is
+  a `make` target (the release steps call scripts in `scripts/`), so each one
+  also runs locally.
+- **Toolchain and MSRV** - `rust-toolchain.toml` pins the Rust release, and
+  `make msrv` (also a CI job) builds with the declared `rust-version`.
+- **Fleet audit** - `make fleetlint` runs `clihatch audit .` and is part of
+  `make check`, so a new repo starts compliant.
 - **Nix packaging** - `flake.nix`, `nix/package.nix`, a development shell, shell
   completions, native Linux/macOS CI, and committed `Cargo.lock` + `flake.lock`.
   Lockfiles are rendered from tested templates, so scaffolding needs neither

@@ -1,4 +1,14 @@
-.PHONY: build release test lint fmt check conformance clean install release-patch release-minor release-major update-deps
+.PHONY: build release test lint fmt check conformance clean install release-patch release-minor release-major update-deps \
+	setup-rust setup-test setup-fleetlint fleetlint msrv lockfile-check ci-all-passed \
+	nix-fmt-check nix-eval nix-shell-smoke nix-check \
+	release-metadata release-target release-build release-verify release-archive \
+	publish-crates publish-crates-dry-run homebrew-formula update-homebrew
+{{#pypi}}
+.PHONY: sdist publish-pypi publish-pypi-dry-run
+{{/pypi}}
+
+# The minimum supported Rust version, read from Cargo.toml.
+MSRV := $(shell sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
 
 build:
 	cargo build
@@ -16,7 +26,20 @@ lint:
 fmt:
 	cargo fmt
 
-check: lint test
+check: lint test fleetlint
+
+# Check the repo against the fleet standards (clihatch audit). The pinned
+# clihatch comes from .mise.toml (`make setup-fleetlint`).
+fleetlint:
+	clihatch audit .
+
+# Verify the declared rust-version still builds the crate.
+msrv:
+	rustup toolchain install $(MSRV) --profile minimal
+	cargo +$(MSRV) check --locked
+
+lockfile-check:
+	cargo check --locked
 
 # Score the binary against The CLI Spec (clispec.dev). Requires `clispec`.
 conformance: release
@@ -40,3 +63,78 @@ release-minor:
 
 release-major:
 	vership bump major
+
+# Tool installation from the versions pinned in .mise.toml (CI and local).
+setup-rust:
+	mise install rust
+
+setup-test: setup-rust
+	mise install cargo-binstall
+	mise install cargo:cargo-nextest
+
+setup-fleetlint:
+	mise install cargo-binstall
+	mise install cargo:clihatch
+
+# CI fan-in: RESULTS holds the `needs.<job>.result` of every required job.
+ci-all-passed:
+	@test -n "$(strip $(RESULTS))" || { echo "RESULTS is empty"; exit 1; }
+	@for result in $(RESULTS); do \
+		if [ "$$result" != success ]; then \
+			echo "Some checks failed or were cancelled: $(RESULTS)"; \
+			exit 1; \
+		fi; \
+	done
+	@echo "All checks passed"
+
+nix-fmt-check:
+	nix fmt -- --check flake.nix nix/*.nix
+
+nix-eval:
+	nix flake check --all-systems --no-build --no-update-lock-file --option allow-import-from-derivation false
+
+nix-shell-smoke:
+	nix develop --command bash -euc 'cargo --version && rustc --version && cargo nextest --version && test -d "$$RUST_SRC_PATH"'
+
+nix-check:
+	nix flake check --print-build-logs --no-update-lock-file
+
+# Release pipeline steps (called by .github/workflows/release.yml).
+release-metadata:
+	bash scripts/release-metadata.sh
+
+release-target:
+	rustup target add $(TARGET)
+
+release-build:
+	cargo build --release --locked --target $(TARGET)
+
+release-verify:
+	./target/$(TARGET)/release/{{name}} --version
+
+release-archive:
+	bash scripts/release-archive.sh "$(TARGET)" "$(RELEASE_TAG)"
+
+publish-crates:
+	cargo publish --locked
+
+publish-crates-dry-run:
+	cargo publish --dry-run --locked
+{{#pypi}}
+
+sdist:
+	uvx --from maturin==1.14.1 maturin sdist --out dist
+
+publish-pypi:
+	uv publish artifacts/wheel-*/*.whl artifacts/sdist/*.tar.gz
+
+publish-pypi-dry-run:
+	uvx --from twine==6.2.0 twine check --strict artifacts/wheel-*/*.whl artifacts/sdist/*.tar.gz
+{{/pypi}}
+
+homebrew-formula:
+	mkdir -p dist
+	bash scripts/homebrew-formula.sh "$(RELEASE_TAG)" "$(ARTIFACTS)" > dist/{{name}}.rb
+
+update-homebrew:
+	bash scripts/update-homebrew.sh "$(RELEASE_TAG)" "$(ARTIFACTS)"
