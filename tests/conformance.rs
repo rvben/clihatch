@@ -37,7 +37,7 @@ fn schema_marks_mutating_commands_correctly() {
     for name in ["new", "secrets"] {
         assert_eq!(mutating(name), true, "{name} writes and must be mutating");
     }
-    for name in ["check", "schema", "completions"] {
+    for name in ["check", "audit", "schema", "completions"] {
         assert_eq!(mutating(name), false, "{name} must be read-only");
     }
 }

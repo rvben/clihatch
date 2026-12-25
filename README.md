@@ -126,6 +126,61 @@ key (dropping the prior key with the same title) so the key and the stored
 secret stay in sync. Missing token sources are skipped with a hint, never
 invented.
 
+### Audit a repo against the fleet standards
+
+`clihatch audit` runs the fleetlint checks on any git repository (Rust, Go,
+Python, TypeScript; scaffolded by clihatch or not). It reads only tracked files
+(`git ls-files`), so ignored local files never count.
+
+```sh
+clihatch audit                       # the repo in the current directory
+clihatch audit ../other --public     # visibility from a flag
+clihatch audit --check private-ips   # one check (repeatable)
+clihatch audit -o json | jq .findings
+```
+
+| check | what it enforces |
+| --- | --- |
+| `ci-make-only` | every workflow `run:` step only calls `make <target>`; allowed glue is `cd`, `set`, `echo`, `printf`, `NAME=value` before make, redirections and `\| tee` of make output |
+| `release-pins` | every `uses:` is pinned to a 40-character SHA; tools installed in workflows, Makefiles or shell scripts (`uvx`, `uv tool`, `pipx`, `pip`, `cargo install`/`binstall`, global npm, `npx`, `go install`, `taiki-e/install-action`) carry an exact version |
+| `public-agent-files` | no tracked `.claude/`, `CLAUDE*.md`, `DESIGN.md` or `.impeccable/` in a public repo |
+| `release-via-vership` | no Makefile target that creates git tags or runs `cargo update` while releasing, unless vership drives releases (then it is a warning) |
+| `private-ips` | no 10/8, 172.16/12, 192.168/16 or 100.64/10 address in a public repo's tracked text |
+| `rust-consistency` | edition 2024, `rust-toolchain.toml` (matching `--rust-toolchain` when given), `Cargo.lock` tracked for binaries, `rust-version` declared and checked by an MSRV job |
+| `repo-docs` | LICENSE and SECURITY.md in a public repo, LICENSE text matching the declared license; a README without badges is a warning |
+
+Each finding has a severity, `path:line`, the evidence and a fix hint. The
+audit exits `1` when any error-severity finding remains (warnings never fail),
+`3` on a bad `.fleetlint.toml`, and `2` when the path is not a git work tree.
+Run `clihatch schema` for the exact fields.
+
+Visibility comes from `--public`/`--private`, then the config, then GitHub
+with `--detect-visibility` (one `gh repo view` call). With none of these the
+repo is assumed public and the report says so (`visibility_source: default`).
+
+Per-repo settings live in `.fleetlint.toml` at the repo root. Every disable
+and allow entry needs a reason; allowed findings are still listed under
+`suppressed`, and an allow entry that matches nothing is reported as stale:
+
+```toml
+visibility = "public"          # or "private"
+rust_toolchain = "1.100.1"     # expected rust-toolchain.toml channel
+
+[[disable]]
+check = "repo-docs"
+reason = "documentation lives in the monorepo root"
+
+[[allow]]
+check = "private-ips"
+path = "crates/net/src/**"     # glob: * within a segment, ** across segments
+match = "10.123.45.67"          # optional substring of the finding's evidence
+reason = "resolver tests need a private upstream"
+```
+
+Generated projects run the audit as `make fleetlint`, part of `make check`, in
+a CI job, and in a pre-push hook; the clihatch version is pinned in
+`.mise.toml`.
+
 ## What you get
 
 A ready-to-`cargo build`, ready-to-release crate:
@@ -164,8 +219,9 @@ templates stay valid.
 | code | meaning |
 | --- | --- |
 | `0` | success |
+| `1` | `audit` found an error-severity violation (the report is on stdout) |
 | `2` | IO, git, or backend (`gh`/`ssh-keygen`) failure |
-| `3` | usage error, or the target directory already exists |
+| `3` | usage error, the target directory already exists, or an invalid `.fleetlint.toml` |
 
 ## For agents (clispec)
 

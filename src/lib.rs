@@ -5,6 +5,7 @@
 //! The whole pipeline is reachable through [`run`], which the CLI and tests
 //! both use.
 
+pub mod audit;
 mod error;
 mod github;
 mod output;
@@ -14,7 +15,7 @@ pub mod schema;
 mod secrets;
 
 pub use error::ClihatchError;
-pub use output::{next_steps, render, render_secrets, render_verify};
+pub use output::{next_steps, render, render_audit, render_secrets, render_verify};
 pub use scaffold::{Outcome, Vars, scaffold};
 pub use secrets::{
     RealSecretOps, SecretOps, SecretReport, Skip, Sources, VerifyReport, bootstrap,

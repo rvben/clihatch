@@ -1,0 +1,18 @@
+# clihatch audit settings for this repo (see the README's audit section).
+
+[[allow]]
+check = "private-ips"
+path = "src/audit/**"
+reason = "the audit's own unit tests feed private addresses (synthetic, not real hosts) to the private-ips check"
+
+[[allow]]
+check = "private-ips"
+path = "tests/audit.rs"
+match = "10.123.45.67"
+reason = "integration test of the private-ips allowlist; a synthetic address"
+
+[[allow]]
+check = "private-ips"
+path = "README.md"
+match = "10.123.45.67"
+reason = "the documented [[allow]] example needs a private address"

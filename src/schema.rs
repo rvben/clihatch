@@ -2,6 +2,8 @@
 
 use serde_json::{Value, json};
 
+use crate::audit::CHECKS;
+
 /// The version of The CLI Spec this document conforms to.
 pub const CLISPEC_VERSION: &str = "0.3";
 
@@ -91,6 +93,38 @@ pub fn contract() -> Value {
                 ]
             },
             {
+                "name": "audit",
+                "description": "Audit a git repository (any language, scaffolded by clihatch or not) against the fleet standards, the fleetlint checks, reading only tracked files. Exits 0 when no error-severity finding remains, 1 (the `findings` outcome) otherwise; warnings never fail. Per-repo config lives in .fleetlint.toml at the repo root: `visibility = \"public\"|\"private\"`, `rust_toolchain = \"1.100.1\"`, `[[disable]] check, reason` to turn a check off, `[[allow]] check, path (glob), match (optional substring of the evidence), reason` to accept specific findings. Every reason is required; allowed findings are still listed under `suppressed`, and an allow entry matching nothing is a warning. Visibility comes from --public/--private, then the config, then GitHub with --detect-visibility (one `gh repo view` call), else it is assumed public (visibility_source = default).",
+                "effects": "read_only",
+                "mutating": false,
+                "cardinality": "single",
+                "stability": "experimental",
+                "outcomes": ["findings"],
+                "args": [
+                    {"name": "path", "type": "path", "required": false, "default": ".", "description": "Root of the git repository to audit (must be the work tree's top level)."},
+                    {"name": "--public", "type": "boolean", "required": false, "default": false, "description": "Treat the repo as public (overrides the config)."},
+                    {"name": "--private", "type": "boolean", "required": false, "default": false, "description": "Treat the repo as private: private-ips is skipped, agent files are allowed, LICENSE and SECURITY.md are not required."},
+                    {"name": "--detect-visibility", "type": "boolean", "required": false, "default": false, "description": "When neither a flag nor the config sets visibility, ask GitHub via `gh repo view <origin> --json isPrivate` (network)."},
+                    {"name": "--rust-toolchain", "type": "string", "required": false, "description": "Expected rust-toolchain.toml channel, e.g. 1.100.1 (overrides `rust_toolchain` in the config)."},
+                    {"name": "--check", "type": "string[]", "required": false, "enum": check_ids(), "description": "Run only this check; repeat for several."}
+                ],
+                "output_fields": [
+                    {"name": "path", "type": "string"},
+                    {"name": "visibility", "type": "string", "enum": ["public", "private"]},
+                    {"name": "visibility_source", "type": "string", "enum": ["flag", "config", "github", "default"], "description": "default means nothing said and public was assumed."},
+                    {"name": "languages", "type": "array", "items": {"type": "string"}, "description": "Ecosystems detected from root manifests: rust, go, python, javascript, typescript."},
+                    {"name": "config", "type": "string", "description": "The config file read (null when absent)."},
+                    {"name": "checks", "type": "array", "items": {"type": "object"}, "description": "One entry per check: id, status (pass, fail, warn, skipped, disabled), errors, warnings, reason (for skipped or disabled)."},
+                    {"name": "findings", "type": "array", "items": {"type": "object"}, "description": "check, severity (error, warning), path, line (null for a whole or missing file), message, evidence (null when none), hint."},
+                    {"name": "suppressed", "type": "array", "items": {"type": "object"}, "description": "Findings hidden by an [[allow]] entry, with the same fields plus its reason."},
+                    {"name": "errors", "type": "integer"},
+                    {"name": "warnings", "type": "integer"},
+                    {"name": "passed", "type": "boolean", "description": "True when errors is 0."}
+                ],
+                "example": {"args": ["audit", ".", "--check", "public-agent-files"]},
+                "x-checks": checks()
+            },
+            {
                 "name": "schema",
                 "description": "Print this clispec contract as JSON.",
                 "effects": "read_only",
@@ -116,10 +150,27 @@ pub fn contract() -> Value {
             {"kind": "usage", "exit_code": 3, "retryable": false, "description": "Invalid command-line arguments or crate name."},
             {"kind": "exists", "exit_code": 3, "retryable": false, "description": "The target directory already exists."},
             {"kind": "io", "exit_code": 2, "retryable": false, "description": "A filesystem operation failed."},
+            {"kind": "config", "exit_code": 3, "retryable": false, "description": "The audited repo's .fleetlint.toml is malformed, names an unknown check, or lacks a required reason."},
             {"kind": "git", "exit_code": 2, "retryable": false, "description": "A git operation failed (the files were still written)."},
             {"kind": "backend", "exit_code": 2, "retryable": false, "description": "An external tool (gh, ssh-keygen) failed; check `gh auth status`."}
+        ],
+        "outcomes": [
+            {"code": 1, "name": "findings", "description": "audit found at least one error-severity violation; the report is on stdout."}
         ]
     })
+}
+
+fn check_ids() -> Vec<&'static str> {
+    CHECKS.iter().map(|c| c.id).collect()
+}
+
+fn checks() -> Value {
+    Value::Array(
+        CHECKS
+            .iter()
+            .map(|c| json!({"id": c.id, "description": c.summary}))
+            .collect(),
+    )
 }
 
 /// The contract as a pretty-printed JSON string.

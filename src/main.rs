@@ -2,7 +2,7 @@
 //!
 //! Follows The CLI Spec (clispec.dev): text on a TTY, JSON when piped,
 //! structured error envelopes on the last line of stderr, a `schema`
-//! subcommand. `new` is the one `mutating: true` command.
+//! subcommand. `new` and `secrets` are the `mutating: true` commands.
 
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -11,9 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::error::ErrorKind as ClapErrorKind;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clihatch::audit::{AuditOptions, Visibility};
 use clihatch::{
     ClihatchError, OutputFormat, RealSecretOps, Request, Sources, bootstrap,
-    pypi_token_from_pypirc, render, render_secrets, render_verify, run, schema,
+    pypi_token_from_pypirc, render, render_audit, render_secrets, render_verify, run, schema,
 };
 use serde_json::json;
 
@@ -93,6 +94,27 @@ enum Command {
         #[arg(long, conflicts_with_all = ["dry_run", "pypi_token_stdin"])]
         verify: bool,
     },
+    /// Audit a repository against the fleet standards (the fleetlint checks).
+    Audit {
+        /// Root of the git repository to audit.
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Treat the repo as public (overrides .fleetlint.toml).
+        #[arg(long, conflicts_with = "private")]
+        public: bool,
+        /// Treat the repo as private (overrides .fleetlint.toml).
+        #[arg(long)]
+        private: bool,
+        /// Ask GitHub (`gh repo view`) for the visibility when neither a flag nor the config sets it.
+        #[arg(long, conflicts_with_all = ["public", "private"])]
+        detect_visibility: bool,
+        /// Expected rust-toolchain.toml channel, e.g. 1.100.1 (overrides the config).
+        #[arg(long, value_name = "CHANNEL")]
+        rust_toolchain: Option<String>,
+        /// Run only this check; repeat for several.
+        #[arg(long = "check", value_name = "ID")]
+        checks: Vec<String>,
+    },
     /// Print the machine-readable contract (clispec.dev) as JSON.
     Schema,
     /// Generate a shell completion script.
@@ -136,6 +158,40 @@ fn main() -> ExitCode {
         Some(Command::Schema) => {
             println!("{}", schema::contract_json());
             ExitCode::SUCCESS
+        }
+        Some(Command::Audit {
+            path,
+            public,
+            private,
+            detect_visibility,
+            rust_toolchain,
+            checks,
+        }) => {
+            let opts = AuditOptions {
+                path,
+                visibility: if public {
+                    Some(Visibility::Public)
+                } else if private {
+                    Some(Visibility::Private)
+                } else {
+                    None
+                },
+                detect_visibility,
+                rust_toolchain,
+                only: checks,
+            };
+            match clihatch::audit::audit(&opts) {
+                Ok(report) => {
+                    let _ = writeln!(std::io::stdout(), "{}", render_audit(&report, format));
+                    if report.passed {
+                        ExitCode::SUCCESS
+                    } else {
+                        // The `findings` outcome: the report is on stdout.
+                        ExitCode::from(1)
+                    }
+                }
+                Err(err) => fail(&err),
+            }
         }
         Some(Command::Completions { shell }) => {
             let mut cmd = Cli::command();

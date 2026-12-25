@@ -1,6 +1,7 @@
 //! Rendering the scaffold outcome as text (TTY) or JSON (piped).
 
 use crate::OutputFormat;
+use crate::audit::{AuditReport, Severity, VisibilitySource};
 use crate::scaffold::Outcome;
 use crate::secrets::{SecretReport, VerifyReport};
 use serde_json::json;
@@ -90,6 +91,68 @@ pub fn render_verify(report: &VerifyReport, format: OutputFormat) -> String {
             if !report.missing.is_empty() {
                 out.push_str(&format!("\n  missing: {}", report.missing.join(", ")));
             }
+            out
+        }
+    }
+}
+
+/// Render an audit report as text (TTY) or JSON (piped).
+pub fn render_audit(report: &AuditReport, format: OutputFormat) -> String {
+    match format {
+        OutputFormat::Json => serde_json::to_string(report).expect("report serializes"),
+        OutputFormat::Text => {
+            let visibility = match report.visibility {
+                crate::audit::Visibility::Public => "public",
+                crate::audit::Visibility::Private => "private",
+            };
+            let source = match report.visibility_source {
+                VisibilitySource::Flag => "from flag",
+                VisibilitySource::Config => "from .fleetlint.toml",
+                VisibilitySource::Github => "from GitHub",
+                VisibilitySource::Default => "assumed; pass --public or --private",
+            };
+            let mut out = format!("Audit of {} ({visibility}, {source})", report.path);
+            for f in &report.findings {
+                let level = match f.severity {
+                    Severity::Error => "error",
+                    Severity::Warning => "warning",
+                };
+                let at = match f.line {
+                    Some(line) => format!("{}:{line}", f.path),
+                    None => f.path.clone(),
+                };
+                out.push_str(&format!("\n{level}[{}] {at}: {}", f.check, f.message));
+                if let Some(e) = &f.evidence {
+                    out.push_str(&format!("\n    {e}"));
+                }
+                out.push_str(&format!("\n    hint: {}", f.hint));
+            }
+            for s in &report.suppressed {
+                let at = match s.finding.line {
+                    Some(line) => format!("{}:{line}", s.finding.path),
+                    None => s.finding.path.clone(),
+                };
+                out.push_str(&format!(
+                    "\nallowed[{}] {at}: {} ({})",
+                    s.finding.check, s.finding.message, s.reason
+                ));
+            }
+            out.push_str("\nChecks:");
+            for c in &report.checks {
+                let detail = match (&c.reason, c.errors + c.warnings) {
+                    (Some(r), _) => format!(" ({r})"),
+                    (None, 0) => String::new(),
+                    (None, _) => format!(" ({} error(s), {} warning(s))", c.errors, c.warnings),
+                };
+                out.push_str(&format!("\n  {:<20} {}{detail}", c.id, c.status));
+            }
+            out.push_str(&format!(
+                "\n{}: {} error(s), {} warning(s), {} allowed",
+                if report.passed { "passed" } else { "failed" },
+                report.errors,
+                report.warnings,
+                report.suppressed.len()
+            ));
             out
         }
     }

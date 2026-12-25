@@ -5,7 +5,11 @@
 //!
 //! Exit codes (also declared in the schema):
 //! - `2` an IO or git failure
-//! - `3` usage error (bad arguments, or the target directory already exists)
+//! - `3` usage error (bad arguments, or the target directory already exists),
+//!   or an invalid `.fleetlint.toml`
+//!
+//! `audit` also exits `1` when it finds an error-severity violation; that is
+//! an outcome (the report is on stdout), not an error.
 
 use thiserror::Error;
 
@@ -23,6 +27,10 @@ pub enum ClihatchError {
     /// A filesystem operation failed.
     #[error("{message}")]
     Io { message: String },
+
+    /// The audited repo's `.fleetlint.toml` is malformed or incomplete.
+    #[error("{message}")]
+    Config { message: String },
 
     /// A git operation failed.
     #[error("git: {message}")]
@@ -48,6 +56,7 @@ impl ClihatchError {
             ClihatchError::Usage { .. } => "usage",
             ClihatchError::Exists { .. } => "exists",
             ClihatchError::Io { .. } => "io",
+            ClihatchError::Config { .. } => "config",
             ClihatchError::Git { .. } => "git",
             ClihatchError::Backend { .. } => "backend",
         }
@@ -59,6 +68,9 @@ impl ClihatchError {
             ClihatchError::Usage { .. } => Some("see `clihatch --help` or `clihatch schema`"),
             ClihatchError::Exists { .. } => {
                 Some("choose another name, or remove the existing directory")
+            }
+            ClihatchError::Config { .. } => {
+                Some("fix .fleetlint.toml; see the audit command in `clihatch schema`")
             }
             ClihatchError::Backend { .. } => {
                 Some("ensure `gh` is installed and authenticated (`gh auth status`)")
@@ -73,7 +85,9 @@ impl ClihatchError {
             ClihatchError::Io { .. }
             | ClihatchError::Git { .. }
             | ClihatchError::Backend { .. } => 2,
-            ClihatchError::Usage { .. } | ClihatchError::Exists { .. } => 3,
+            ClihatchError::Usage { .. }
+            | ClihatchError::Exists { .. }
+            | ClihatchError::Config { .. } => 3,
         }
     }
 }
