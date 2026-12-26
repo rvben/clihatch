@@ -4,10 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.1.7](https://github.com/rvben/clihatch/compare/v0.1.6...v0.1.7) - 2026-12-26
 
+### Added
 
+- **audit**: add `clihatch audit` to check a repo against the fleet standards ([b3f727f](https://github.com/rvben/clihatch/commit/b3f727fd876b9d08e846705663aa7910f9964a75))
+- **templates**: make every generated CI step a make target, add SECURITY.md, toolchain and MSRV ([882962b](https://github.com/rvben/clihatch/commit/882962b2dccc80555bf1a73f6ea5d09998b8acc5))
+- **nix**: scaffold reproducible packages and native checks ([1551bd3](https://github.com/rvben/clihatch/commit/1551bd3fd2d7c7ea1081e8896a11f38d26d22a38))
 
+### Fixed
 
+- run generated and own macOS arm64 release jobs on macos-15 ([78eadc5](https://github.com/rvben/clihatch/commit/78eadc5270aabe43feff622b48f676dec78fc2ab))
+- **lint**: separate module documentation paragraphs ([f68c88b](https://github.com/rvben/clihatch/commit/f68c88b5f1058d5a3d3c4d534537630daac68dca))
+- **ci**: install pinned Rust components ([dfdbe7d](https://github.com/rvben/clihatch/commit/dfdbe7dfb609dce75f5b2628db22818860f999ee))
+- **ci**: install published clispec scorer ([165bffd](https://github.com/rvben/clihatch/commit/165bffd05e5d8ee512b523d91a4e06ba2e9c7e0a))
 
 ## [0.1.5](https://github.com/rvben/clihatch/compare/v0.1.4...v0.1.5) - 2026-06-22
 
