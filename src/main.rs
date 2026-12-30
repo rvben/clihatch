@@ -392,14 +392,30 @@ fn handle_clap_error(e: clap::Error) -> ExitCode {
     }
 }
 
+#[derive(serde::Serialize)]
+struct ErrorEnvelope {
+    error: ErrorDetail,
+}
+
+#[derive(serde::Serialize)]
+struct ErrorDetail {
+    exit_code: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'static str>,
+    kind: &'static str,
+    message: String,
+}
+
 /// Write the clispec error envelope as the last line of stderr.
 fn emit_error(err: &ClihatchError) {
-    let mut error = serde_json::Map::new();
-    error.insert("kind".into(), json!(err.kind()));
-    error.insert("message".into(), json!(err.to_string()));
-    error.insert("exit_code".into(), json!(err.exit_code()));
-    if let Some(hint) = err.hint() {
-        error.insert("hint".into(), json!(hint));
-    }
-    eprintln!("{}", json!({ "error": error }));
+    let envelope = ErrorEnvelope {
+        error: ErrorDetail {
+            exit_code: err.exit_code(),
+            hint: err.hint(),
+            kind: err.kind(),
+            message: err.to_string(),
+        },
+    };
+    let json = serde_json::to_string(&envelope).expect("error fields are strings and an integer");
+    eprintln!("{json}");
 }

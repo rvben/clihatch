@@ -1,4 +1,4 @@
-.PHONY: build release test lint fmt check conformance clean install release-patch release-minor release-major update-deps msrv
+.PHONY: build release quick test lint fmt check conformance clean install release-patch release-minor release-major update-deps msrv
 
 # The minimum supported Rust version, read from Cargo.toml.
 MSRV := $(shell sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
@@ -8,6 +8,10 @@ build:
 
 release:
 	cargo build --release
+
+# Type-check the CLI and library during editing.
+quick:
+	cargo check --locked
 
 test:
 	cargo nextest run

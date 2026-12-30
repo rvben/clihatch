@@ -54,7 +54,11 @@ fn run_doubles_the_value() {
 fn invalid_input_exits_1() {
     let out = run(&["abc"]);
     assert_eq!(out.code, 1);
-    assert_eq!(error_envelope(&out.stderr)["kind"], "invalid_input");
+    let error = error_envelope(&out.stderr);
+    assert_eq!(error["kind"], "invalid_input");
+    assert_eq!(error["exit_code"], out.code);
+    assert_eq!(error["message"], r#"not a number: "abc""#);
+    assert!(error["hint"].as_str().unwrap().contains("integer"));
 }
 
 #[test]

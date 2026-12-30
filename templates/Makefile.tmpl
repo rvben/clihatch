@@ -1,4 +1,4 @@
-.PHONY: build release test lint fmt check conformance clean install release-patch release-minor release-major update-deps \
+.PHONY: build release quick test lint fmt check conformance clean install release-patch release-minor release-major update-deps \
 	setup-rust setup-test setup-fleetlint fleetlint msrv lockfile-check ci-all-passed \
 	nix-fmt-check nix-eval nix-shell-smoke nix-check \
 	release-metadata release-target release-build release-verify release-archive \
@@ -15,6 +15,10 @@ build:
 
 release:
 	cargo build --release
+
+# Type-check the CLI and library during editing.
+quick:
+	cargo check --locked
 
 test:
 	cargo nextest run

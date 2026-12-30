@@ -76,7 +76,8 @@ and run the checks before committing it.
 
 ```sh
 clihatch new my-tool
-cd my-tool && make check      # lint + tests pass out of the box
+cd my-tool && make quick      # check types while editing
+make check                    # run lint, tests and the repository audit
 ./target/debug/my-tool 21     # the example command runs
 ```
 

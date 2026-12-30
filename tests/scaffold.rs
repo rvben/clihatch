@@ -289,6 +289,18 @@ fn every_make_target_the_workflows_call_exists_and_parses() {
         run(&req).expect("scaffold");
         let crate_dir = base.join("make-tool");
         let makefile = fs::read_to_string(crate_dir.join("Makefile")).unwrap();
+        let quick = std::process::Command::new("make")
+            .current_dir(&crate_dir)
+            .env_remove("MAKELEVEL")
+            .env_remove("MAKEFLAGS")
+            .args(["-n", "quick"])
+            .output()
+            .expect("run make");
+        assert!(quick.status.success(), "pypi={pypi}: {quick:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&quick.stdout).trim(),
+            "cargo check --locked"
+        );
         let calls = workflow_make_targets(&crate_dir);
         assert!(calls.len() >= 15, "pypi={pypi}: {calls:?}");
         for (target, vars) in calls {
