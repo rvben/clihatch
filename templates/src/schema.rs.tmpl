@@ -67,6 +67,7 @@ pub fn contract() -> Value {
         ],
         "errors": [
             {"kind": "usage", "exit_code": 3, "retryable": false, "description": "Invalid command-line arguments."},
+            {"kind": "io", "exit_code": 2, "retryable": false, "description": "Could not write output."},
             {"kind": "invalid_input", "exit_code": 1, "retryable": false, "description": "The argument was not an integer."}
         ]
     })

@@ -77,7 +77,10 @@ and run the checks before committing it.
 | --- | --- |
 | `0` | success |
 | `1` | invalid input |
+| `2` | output write failed |
 | `3` | usage error |
+
+An early pipe close is normal. Other output errors return code 2.
 
 ## For agents (clispec)
 

@@ -4,6 +4,9 @@
 //! structured error envelopes on the last line of stderr, a `schema`
 //! subcommand. `new` and `secrets` are the `mutating: true` commands.
 
+// A reader may stop early. Route stdout through the fallible writer.
+#![deny(clippy::print_stdout)]
+
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command as PCommand, ExitCode};
@@ -147,6 +150,21 @@ impl CliOutput {
     }
 }
 
+fn write_stdout(bytes: &[u8]) -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(bytes).and_then(|()| out.flush()) {
+        Err(err) if err.kind() != std::io::ErrorKind::BrokenPipe => fail(&ClihatchError::Io {
+            message: format!("could not write output: {err}"),
+        }),
+        _ => ExitCode::SUCCESS,
+    }
+}
+
+fn write_line(mut line: String) -> ExitCode {
+    line.push('\n');
+    write_stdout(line.as_bytes())
+}
+
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -155,10 +173,7 @@ fn main() -> ExitCode {
     let format = cli.output.resolve();
 
     match cli.command {
-        Some(Command::Schema) => {
-            println!("{}", schema::contract_json());
-            ExitCode::SUCCESS
-        }
+        Some(Command::Schema) => write_line(schema::contract_json()),
         Some(Command::Audit {
             path,
             public,
@@ -182,9 +197,9 @@ fn main() -> ExitCode {
             };
             match clihatch::audit::audit(&opts) {
                 Ok(report) => {
-                    let _ = writeln!(std::io::stdout(), "{}", render_audit(&report, format));
-                    if report.passed {
-                        ExitCode::SUCCESS
+                    let status = write_line(render_audit(&report, format));
+                    if status != ExitCode::SUCCESS || report.passed {
+                        status
                     } else {
                         // The `findings` outcome: the report is on stdout.
                         ExitCode::from(1)
@@ -196,8 +211,9 @@ fn main() -> ExitCode {
         Some(Command::Completions { shell }) => {
             let mut cmd = Cli::command();
             let name = cmd.get_name().to_string();
-            clap_complete::generate(shell, &mut cmd, name, &mut std::io::stdout());
-            ExitCode::SUCCESS
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut cmd, name, &mut script);
+            write_stdout(&script)
         }
         Some(Command::New {
             name,
@@ -222,10 +238,7 @@ fn main() -> ExitCode {
                 pypi: !no_pypi,
             };
             match run(&request) {
-                Ok(outcome) => {
-                    let _ = writeln!(std::io::stdout(), "{}", render(&outcome, format));
-                    ExitCode::SUCCESS
-                }
+                Ok(outcome) => write_line(render(&outcome, format)),
                 Err(err) => fail(&err),
             }
         }
@@ -240,19 +253,18 @@ fn main() -> ExitCode {
                 "destination": destination,
                 "available": available
             });
-            match format {
-                OutputFormat::Json => println!("{value}"),
-                OutputFormat::Text => println!(
+            write_line(match format {
+                OutputFormat::Json => value.to_string(),
+                OutputFormat::Text => format!(
                     "{}: {}",
-                    value["destination"].as_str().unwrap_or_default(),
+                    destination.display(),
                     if available {
                         "available"
                     } else {
                         "already exists"
                     }
                 ),
-            }
-            ExitCode::SUCCESS
+            })
         }
         Some(Command::Secrets {
             repo,
@@ -269,10 +281,7 @@ fn main() -> ExitCode {
             };
             if verify {
                 return match clihatch::verify(&RealSecretOps::new(), &full_repo) {
-                    Ok(report) => {
-                        let _ = writeln!(std::io::stdout(), "{}", render_verify(&report, format));
-                        ExitCode::SUCCESS
-                    }
+                    Ok(report) => write_line(render_verify(&report, format)),
                     Err(err) => fail(&err),
                 };
             }
@@ -294,10 +303,7 @@ fn main() -> ExitCode {
                 pypi_token,
             };
             match bootstrap(&RealSecretOps::new(), &full_repo, &sources, dry_run) {
-                Ok(report) => {
-                    let _ = writeln!(std::io::stdout(), "{}", render_secrets(&report, format));
-                    ExitCode::SUCCESS
-                }
+                Ok(report) => write_line(render_secrets(&report, format)),
                 Err(err) => fail(&err),
             }
         }

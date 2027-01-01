@@ -13,6 +13,10 @@ pub enum Error {
     #[error("{message}")]
     Usage { message: String },
 
+    /// The output could not be delivered.
+    #[error("could not write output: {message}")]
+    Io { message: String },
+
     /// Example domain error - replace with your own.
     #[error("not a number: {input:?}")]
     InvalidInput { input: String },
@@ -22,6 +26,7 @@ impl Error {
     /// Stable snake_case identifier consumers branch on (the schema `errors` set).
     pub fn kind(&self) -> &'static str {
         match self {
+            Error::Io { .. } => "io",
             Error::Usage { .. } => "usage",
             Error::InvalidInput { .. } => "invalid_input",
         }
@@ -30,6 +35,7 @@ impl Error {
     /// Actionable remediation, when there is one.
     pub fn hint(&self) -> Option<&'static str> {
         match self {
+            Error::Io { .. } => None,
             Error::Usage { .. } => Some("see `{{name}} --help` or `{{name}} schema`"),
             Error::InvalidInput { .. } => Some("pass an integer, e.g. `{{name}} 21`"),
         }
@@ -38,6 +44,7 @@ impl Error {
     /// The process exit code associated with this error.
     pub fn exit_code(&self) -> i32 {
         match self {
+            Error::Io { .. } => 2,
             Error::InvalidInput { .. } => 1,
             Error::Usage { .. } => 3,
         }

@@ -41,3 +41,16 @@ fn schema_marks_mutating_commands_correctly() {
         assert_eq!(mutating(name), false, "{name} must be read-only");
     }
 }
+
+#[test]
+fn schema_accepts_a_closed_pipe() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_clihatch"))
+        .arg("schema")
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}

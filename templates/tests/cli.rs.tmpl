@@ -67,3 +67,16 @@ fn no_value_exits_3() {
     assert_eq!(out.code, 3);
     assert_eq!(error_envelope(&out.stderr)["kind"], "usage");
 }
+
+#[test]
+fn schema_accepts_a_closed_pipe() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_{{name}}"))
+        .arg("schema")
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}

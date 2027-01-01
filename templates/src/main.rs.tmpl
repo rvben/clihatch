@@ -5,6 +5,9 @@
 //! subcommand, and mutation markers. Replace the example `run` logic with
 //! your own.
 
+// A reader may stop early. Route stdout through the fallible writer.
+#![deny(clippy::print_stdout)]
+
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 
@@ -69,6 +72,25 @@ impl CliOutput {
     }
 }
 
+fn write_stdout(bytes: &[u8]) -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(bytes).and_then(|()| out.flush()) {
+        Err(err) if err.kind() != std::io::ErrorKind::BrokenPipe => {
+            let err = Error::Io {
+                message: err.to_string(),
+            };
+            emit_error(&err);
+            ExitCode::from(err.exit_code() as u8)
+        }
+        _ => ExitCode::SUCCESS,
+    }
+}
+
+fn write_line(mut line: String) -> ExitCode {
+    line.push('\n');
+    write_stdout(line.as_bytes())
+}
+
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -77,14 +99,14 @@ fn main() -> ExitCode {
 
     match &cli.command {
         Some(Command::Schema) => {
-            println!("{}", schema::contract_json());
-            return ExitCode::SUCCESS;
+            return write_line(schema::contract_json());
         }
         Some(Command::Completions { shell }) => {
             let mut cmd = Cli::command();
             let name = cmd.get_name().to_string();
-            clap_complete::generate(*shell, &mut cmd, name, &mut std::io::stdout());
-            return ExitCode::SUCCESS;
+            let mut script = Vec::new();
+            clap_complete::generate(*shell, &mut cmd, name, &mut script);
+            return write_stdout(&script);
         }
         None => {}
     }
@@ -102,10 +124,7 @@ fn main() -> ExitCode {
         format: cli.output.resolve(),
     };
     match run(&request) {
-        Ok(output) => {
-            let _ = writeln!(std::io::stdout(), "{output}");
-            ExitCode::SUCCESS
-        }
+        Ok(output) => write_line(output),
         Err(err) => {
             emit_error(&err);
             ExitCode::from(err.exit_code() as u8)
